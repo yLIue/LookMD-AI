@@ -123,6 +123,63 @@ test('Android-sized UI, reader, navigation, autosave, move and external edits', 
   await button('关闭侧栏')
 })
 
+test('project aliases persist locally and both names find the same project', async (t) => {
+  const page = await androidPage(t)
+  await page.addInitScript(() => {
+    window.AndroidHost = {
+      request(id, op) {
+        if (op !== 'scan') throw Error(op)
+        window.receive(id, { value: { files: { 'guide.md': '正文' }, readonly: true } })
+      },
+    }
+  })
+  await page.goto('https://lookmd.invalid/index.html')
+  await page.evaluate(() => {
+    state.projects = [project({ id: 'a', name: 'Z-Docs' }), project({ id: 'b', name: 'Manual' })]
+    state.sort = 1
+    persist()
+  })
+  await page.reload()
+  const button = (name) => page.getByRole('button', { name, exact: true }).click()
+  const editAlias = async (name) => {
+    await button(name + ' 更多')
+    await button('修改项目别称')
+  }
+  const alias = 'ABC 笔记 <私用>'
+  await editAlias('Z-Docs')
+  await page.fill('#project-alias', '  ' + alias + '  ')
+  await button('保存')
+  await page.reload()
+  await page.locator('.tile').first().waitFor()
+  assert.deepEqual(await page.locator('.tile .title').allTextContents(), [alias, 'Manual'])
+  await editAlias(alias)
+  assert.equal(await page.inputValue('#project-alias'), alias)
+  await page.fill('#project-alias', '取消修改')
+  await button('取消')
+  await button('项目目录')
+  for (const name of ['abc', 'z-docs']) {
+    await page.fill('.tree-filter input', name)
+    assert.deepEqual(await page.locator('#tree .root .tree-node span').allTextContents(), [alias])
+  }
+  await button('关闭侧栏')
+  await button('搜索')
+  for (const name of ['笔记', 'Z-docs']) {
+    await page.fill('#query', name)
+    assert.equal(await page.locator('#results .option').count(), 1)
+    assert.match(await page.locator('#results .option').textContent(), /ABC 笔记 <私用>.*Z-Docs/)
+  }
+  await page.locator('#results .option').click()
+  assert.equal(await page.locator('h1').textContent(), alias)
+  assert.deepEqual(await page.evaluate(() => [current().id, current().name]), ['a', 'Z-Docs'])
+  await button('返回')
+  await button('返回')
+  await editAlias(alias)
+  await page.fill('#project-alias', '   ')
+  await button('保存')
+  await page.reload()
+  await page.getByRole('button', { name: 'Z-Docs 更多' }).waitFor()
+})
+
 async function openEditor(t, text, index, raw = false) {
   const page = await androidPage(t)
   await page.addInitScript(() => {

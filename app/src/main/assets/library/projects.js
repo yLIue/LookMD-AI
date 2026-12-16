@@ -23,7 +23,12 @@ function pickFolder() {
     opt('folder-open', '选择手机文件夹', selectTree) +
       state.removed
         .map((p) =>
-          opt('folder', p.name, () => task('打开项目', () => enterProject(p, p)), '重新关联 · ' + p.location),
+          opt(
+            'folder',
+            projectName(p),
+            () => task('打开项目', () => enterProject(p, p)),
+            '重新关联 · ' + projectLocation(p),
+          ),
         )
         .join(''),
   )
@@ -31,17 +36,41 @@ function pickFolder() {
 function selectTree() {
   task('请选择目录', async () => enterProject(await call('pick')))
 }
+const projectLocation = (p) => (p.alias ? p.name + ' · ' : '') + p.location
+function projectMatches(p, query, path = '') {
+  return (
+    join(p.name, path).toLowerCase().includes(query) ||
+    (p.alias && join(p.alias, path).toLowerCase().includes(query))
+  )
+}
+function editProjectAlias(p) {
+  show(
+    '修改项目别称',
+    field('项目别称', 'project-alias', p.alias, p.name) +
+      '<p>仅在本机显示，不会重命名文件夹。留空恢复原名「' +
+      esc(p.name) +
+      '」。</p>' +
+      actions('保存', () => {
+        const alias = $('#project-alias').value.trim()
+        p.alias = alias === p.name ? '' : alias
+        persist()
+        render()
+      }),
+  )
+  $('#project-alias').focus()
+}
 function projectMenu(p) {
   show(
-    p.name,
+    projectName(p),
     '<p>' +
-      esc(p.location) +
+      esc(projectLocation(p)) +
       ' · ' +
       esc(p.issue || p.gitIssue || p.remote || p.branch || '普通目录') +
       '</p>' +
       (p.issue
         ? opt('folder-open', '重新选择原目录', selectTree)
         : opt('folder-open', '打开项目', () => task('读取项目', () => enterProject(p)))) +
+      opt('pencil', '修改项目别称', () => editProjectAlias(p)) +
       (draftsFor(p).length ? opt('files', '处理未保存草稿', () => recoverDrafts(p)) : '') +
       (p.branch
         ? opt(
@@ -59,7 +88,7 @@ function removeProject(p, del) {
   show(
     del ? '删除本地文件？' : '从项目列表移除？',
     '<p>' +
-      esc(p.name) +
+      esc(p.alias ? p.alias + '（' + p.name + '）' : p.name) +
       ' · ' +
       (del
         ? '将删除该目录下的全部原文件，此操作不可撤销。'
@@ -82,8 +111,8 @@ function removeProject(p, del) {
               await ensureClean(p)
               await call('removeRoot', { id: p.id })
             } else {
-              const { id, name, location, color, account, stars, last, noPush } = p
-              state.removed.push({ id, name, location, color, account, stars, last, noPush })
+              const { id, name, alias, location, color, account, stars, last, noPush } = p
+              state.removed.push({ id, name, alias, location, color, account, stars, last, noPush })
             }
             state.projects = state.projects.filter((o) => o !== p)
             state.recent = state.recent.filter((r) => r[0] !== p.id)
