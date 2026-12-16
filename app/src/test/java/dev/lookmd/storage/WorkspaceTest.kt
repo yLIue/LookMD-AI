@@ -1,5 +1,6 @@
 package dev.lookmd.storage
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -63,6 +64,22 @@ class WorkspaceTest {
 
     @Test fun neverOverwriteMalformedUtf8() {
         assertThrows(IllegalStateException::class.java) { byteArrayOf(-1).markdown() }
+    }
+
+    @Test fun restoreOnlyOverwritesThePreviewedVersion() {
+        val tree = InternalWorkspace(temp.newFolder())
+        val path = "笔记/图片.png"
+        val bytes = byteArrayOf(0, -1, 3)
+        tree.restoreFile(path, null, bytes)
+        assertThrows(IllegalStateException::class.java) { tree.restoreFile(path, null, byteArrayOf()) }
+        assertThrows(IllegalStateException::class.java) { tree.restoreFile(path, byteArrayOf(), bytes) }
+        assertArrayEquals(bytes, tree.read(path))
+        tree.restoreFile(path, bytes, byteArrayOf())
+        assertThrows(IllegalStateException::class.java) { tree.restoreFile(path, null, bytes) }
+        tree.delete(path)
+        assertThrows(IllegalStateException::class.java) { tree.restoreFile(path, byteArrayOf(), bytes) }
+        assertNull(tree.stat(path))
+        assertThrows(IllegalArgumentException::class.java) { tree.restoreFile(".git/config", null, bytes) }
     }
 
     @Test fun conflictingSavePreservesExternalFileAndRetryIsSafe() {

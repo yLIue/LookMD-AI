@@ -12,6 +12,7 @@ function gitPage() {
         '<small>' +
         kind +
         '</small></span></label>' +
+        (p.matrix[i][1] ? btn('历史', () => fileHistory(p, f), 'link') : '') +
         btn('差异', () => diff(p, f), 'link') +
         '</div>'
       )
@@ -44,29 +45,28 @@ function gitPage() {
   </div>`
   )
 }
+function diffHtml(parts) {
+  return (
+    '<pre class="diff">' +
+    parts
+      .map((part) => {
+        const value = esc(part.value)
+        if (part.added) return '<span>+ ' + value + '</span>'
+        if (part.removed) return '<span class="minus">− ' + value + '</span>'
+        return value
+      })
+      .join('') +
+    '</pre>'
+  )
+}
 async function diff(p, path) {
   task('计算差异', async () => {
     const parts = await repo(p).difference(path)
-    show(
-      base(path),
-      '<p>' +
-        esc(path) +
-        '</p><pre class="diff">' +
-        parts
-          .map((part) => {
-            const value = esc(part.value)
-            if (part.added) return '<span>+ ' + value + '</span>'
-            if (part.removed) return '<span class="minus">− ' + value + '</span>'
-            return value
-          })
-          .join('') +
-        '</pre>' +
-        btn('关闭', closeSheet, 'link'),
-    )
+    show(base(path), '<p>' + esc(path) + '</p>' + diffHtml(parts) + btn('关闭', closeSheet, 'link'))
   })
 }
 function gitAction(p, label, action, next) {
-  task(label, async () => {
+  return task(label, async () => {
     if (p.readonly) throw Error('目录没有写入权限')
     await ensureClean(p)
     try {

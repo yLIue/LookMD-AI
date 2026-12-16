@@ -52,6 +52,11 @@ function adapter(root, server) {
     if (op === 'http') return server.request(args)
     const file = path.join(root, args.path)
     assert.ok(file === root || file.startsWith(root + path.sep))
+    if (op === 'restore') {
+      const current = fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null
+      if (current !== args.original) throw Error('文件在预览后已更改')
+      return fs.writeFileSync(file, Buffer.from(args.data, 'base64'))
+    }
     try {
       switch (args.action) {
         case 'stat': {
@@ -133,4 +138,79 @@ test('clone, independent worktree changes, selected commit, explicit push and co
   assert.equal(read(phone, first), '另一份本地内容')
   assert.equal(read(desktop, first), '新远端内容')
   execFileSync('git', ['-C', phone, 'fsck', '--full'])
+})
+
+test('file history restores one worktree file, preserving HEAD, index, bytes and other edits', async (t) => {
+  fs.mkdirSync('build', { recursive: true })
+  const dir = fs.mkdtempSync(path.resolve('build', 'history-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { git } = testServer(dir)
+  const file = '笔记/第一章.md'
+  const target = path.join(dir, file)
+  const other = path.join(dir, '第二章.md')
+  fs.mkdirSync(path.dirname(target))
+  const p = { id: 'test', locked: [] }
+  const repo = repository(p, adapter(dir))
+  const refresh = async () => Object.assign(p, await repo.status())
+  const save = (msg) => {
+    git('add', '.')
+    git('commit', '-qm', msg)
+    return git('rev-parse', 'HEAD')
+  }
+  fs.writeFileSync(other, '初稿')
+  save('before')
+  const first = '\uFEFF# 第一版\r\n'
+  fs.writeFileSync(target, first)
+  fs.writeFileSync(path.join(dir, 'a.png'), Buffer.from([0, 255, 9]))
+  const old = save('first')
+  fs.writeFileSync(other, '不相关')
+  save('unrelated')
+  fs.writeFileSync(target, '第二版')
+  const head = save('second')
+  fs.writeFileSync(target, '工作区')
+  fs.writeFileSync(other, '暂存')
+  git('add', '第二章.md')
+  fs.writeFileSync(other, '未暂存')
+  fs.writeFileSync(path.join(dir, 'new.md'), 'untracked')
+  await refresh()
+  assert.equal((await repo.history('new.md', 20)).length, 0)
+  assert.equal((await repo.history(file, 1)).length, 1)
+  assert.deepEqual(
+    Array.from(await repo.history(file, 20), (v) => v.oid),
+    [head, old],
+  )
+  const preview = await repo.previewRestore(file, old)
+  assert.equal(preview.parts.find((part) => part.added).value, first)
+  assert.equal(preview.parts.find((part) => part.removed).value, '工作区')
+  assert.equal(fs.readFileSync(target, 'utf8'), '工作区')
+  fs.writeFileSync(target, '外部修改')
+  await assert.rejects(preview.restore(), /预览后已更改/)
+  assert.equal(fs.readFileSync(target, 'utf8'), '外部修改')
+  const plan = await repo.previewRestore(file, old)
+  p.locked = [file]
+  await assert.rejects(plan.restore(), /只读/)
+  p.locked = []
+  await plan.restore()
+  assert.equal(fs.readFileSync(target, 'utf8'), first)
+  assert.equal((await repo.previewRestore(file, old)).same, true)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('show', ':' + file), '第二版')
+  assert.equal(git('show', ':第二章.md'), '暂存')
+  assert.equal(fs.readFileSync(other, 'utf8'), '未暂存')
+  fs.unlinkSync(target)
+  const deleted = await repo.previewRestore(file, head)
+  assert.equal(deleted.missing, true)
+  await deleted.restore()
+  assert.equal(fs.readFileSync(target, 'utf8'), '第二版')
+  fs.writeFileSync(path.join(dir, 'a.png'), 'local')
+  const binary = await repo.previewRestore('a.png', old)
+  assert.equal(binary.parts, null)
+  await binary.restore()
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'a.png')), Buffer.from([0, 255, 9]))
+  fs.writeFileSync(target, '暂存版')
+  git('add', file)
+  await assert.rejects((await repo.previewRestore(file, old)).restore(), /暂存/)
+  git('commit', '-qm', 'new head')
+  await assert.rejects(plan.restore(), /分支/)
+  assert.equal(fs.readFileSync(target, 'utf8'), '暂存版')
 })

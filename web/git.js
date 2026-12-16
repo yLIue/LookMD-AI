@@ -1,4 +1,5 @@
 import * as git from 'isomorphic-git'
+import { Buffer } from 'buffer'
 import { diffLines } from 'diff'
 import { workspace, transport } from './transport.js'
 
@@ -102,5 +103,73 @@ export function repository(p, call) {
     const next = row[2] ? decoder.decode(await fs.promises.readFile(filepath)) : ''
     return diffLines(old, next)
   }
-  return { status, commit, push, pull, difference, clone: (url) => git.clone(network(url)) }
+  async function history(filepath, limit = 20) {
+    if (!p.head || p.matrix.some(([f, h]) => f === filepath && !h)) return []
+    let log
+    try {
+      log = await git.log({ ...local, ref: p.head, filepath, depth: limit })
+    } catch (e) {
+      // Ignored files are absent from the status matrix as well as HEAD.
+      if (e.code === 'NotFoundError' && e.data.what.endsWith(':' + filepath + '"')) return []
+      throw e
+    }
+    return log.slice(0, limit).map(({ oid, commit }) => ({
+      oid,
+      message: commit.message.split('\n')[0],
+      author: commit.author.name,
+      timestamp: commit.committer.timestamp,
+    }))
+  }
+  async function previewRestore(filepath, oid) {
+    const { head, branch } = p
+    const target = Buffer.from((await git.readBlob({ ...local, oid, filepath })).blob)
+    let original = null
+    try {
+      original = await fs.promises.readFile(filepath)
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
+    const same = original !== null && target.equals(original)
+    const parts = same ? [] : previewDiff(original, target)
+    // Keep the exact bytes shown in the preview, including BOMs and line endings.
+    async function restore() {
+      if (p.readonly || p.locked.includes(filepath)) throw Error('文件只读，无法恢复')
+      const latest = await verify()
+      if (latest.head !== head || latest.branch !== branch) throw Error('分支已更改，请重新选择版本')
+      if (latest.matrix.some(([f, h, , s]) => f === filepath && h !== s))
+        throw Error('该文件有暂存改动，请先处理暂存区')
+      await call('restore', {
+        id: p.id,
+        path: filepath,
+        original: original?.toString('base64') ?? null,
+        data: target.toString('base64'),
+      })
+    }
+    return { same, parts, missing: original === null, size: target.length, restore }
+  }
+  return {
+    status,
+    commit,
+    push,
+    pull,
+    difference,
+    history,
+    previewRestore,
+    clone: (url) => git.clone(network(url)),
+  }
+}
+
+function previewDiff(original, target) {
+  // Bound the work on the WebView thread even for large or entirely rewritten files.
+  if (target.length + (original?.length ?? 0) > 512 * 1024) return null
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  let before, after
+  try {
+    before = original ? decoder.decode(original) : ''
+    after = decoder.decode(target)
+  } catch {
+    return null
+  }
+  if (before.includes('\0') || after.includes('\0')) return null
+  return diffLines(before, after, { timeout: 300 }) ?? null
 }

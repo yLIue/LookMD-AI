@@ -41,6 +41,27 @@ fun Workspace.saveMarkdown(path: String, original: String, text: String): String
     return null
 }
 
+// A missing file and an existing zero-byte file are distinct preview states.
+fun Workspace.restoreFile(path: String, original: ByteArray?, data: ByteArray) {
+    val entry = stat(checked(path))
+    val changed = "文件在预览后已更改，请重新查看差异"
+    if (original == null) {
+        check(entry == null) { changed }
+        var parent = ""
+        for (part in path.split('/').dropLast(1)) {
+            parent = parent.child(part)
+            if (stat(parent) == null) create(parent, true)
+            check(requireEntry(parent).directory) { "上级目录已被同名文件占用" }
+        }
+        create(path, false)
+    } else {
+        check(entry != null && !entry.directory) { changed }
+        check(entry.writable) { "文件只读，无法恢复" }
+        check(read(path).contentEquals(original)) { changed }
+    }
+    write(path, data)
+}
+
 fun checked(path: String, git: Boolean = false, allowRoot: Boolean = false): String {
     if (allowRoot && path.isEmpty()) return path
     path.split('/').forEachIndexed { index, name ->
