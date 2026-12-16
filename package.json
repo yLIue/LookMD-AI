@@ -1,0 +1,17 @@
+{
+  "name": "lookmd-android",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "buffer": "6.0.3",
+    "diff": "9.0.0",
+    "esbuild": "0.28.2",
+    "isomorphic-git": "1.45.12",
+    "playwright-core": "1.66.0",
+    "prettier": "3.10.3"
+  },
+  "scripts": {
+    "bundle": "esbuild web/git.js --bundle --inject:./web/buffer.js --global-name=GitEngine --minify --outfile=app/src/main/assets/vendor/git.js",
+    "test": "node --test tests/git.test.js tests/reader.test.js"
+  }
+}

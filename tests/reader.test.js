@@ -1,0 +1,315 @@
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import fs from 'node:fs'
+
+async function androidPage(t) {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  page.setDefaultTimeout(3500)
+  const errors = []
+  page.on('pageerror', (e) => {
+    console.error(e)
+    errors.push(e)
+  })
+  t.after(() => assert.deepEqual(errors, []))
+  const root = path.resolve('app/src/main/assets')
+  await page.route('**/*', (route) => {
+    const file = path.join(root, new URL(route.request().url()).pathname)
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort()
+    return route.fulfill({ path: file })
+  })
+  return page
+}
+
+test('Android-sized UI, reader, navigation, autosave, move and external edits', async (t) => {
+  const page = await androidPage(t)
+  const example = '\r\n```md\r\n[示例](./第二章.md)\r\n```\r\n'
+  const original = '# 第一章\r\n\r\n保持  原样\r\n\r\n[下一章](./第二章.md)\r\n' + example
+  const first = '笔记/第一章.md',
+    second = '笔记/第二章.md'
+  const files = { 笔记: null, [first]: original, [second]: '# 第二章\n' }
+  let locked = []
+  await page.exposeFunction('invoke', async (op, a) => {
+    switch (op) {
+      case 'pick':
+        return { id: 'tree', name: '设计手册' }
+      case 'scan':
+        return { files, locked, readonly: false }
+      case 'move':
+        files[a.to] = files[a.path]
+        delete files[a.path]
+        return
+      case 'create':
+        files[a.path] = a.directory ? null : ''
+        return
+      case 'save':
+        if (files[a.path] !== a.original) return { conflict: files[a.path] }
+        files[a.path] = a.text
+        return {}
+      default:
+        throw Error(op)
+    }
+  })
+  await page.addInitScript(() => {
+    window.AndroidHost = {
+      request(id, op, json) {
+        window.invoke(op, JSON.parse(json)).then((value) => window.receive(id, { value }))
+      },
+    }
+  })
+  const click = (label) => page.getByText(label, { exact: true }).first().click()
+  const button = (name) => page.getByRole('button', { name, exact: true }).first().click()
+  await page.goto('https://lookmd.invalid/index.html')
+  fs.mkdirSync('build', { recursive: true })
+  await page.screenshot({ path: 'build/start.png' })
+  await click('打开已有文件夹')
+  await click('笔记')
+  await click('第一章.md')
+  await click('下一章')
+  await page.locator('article h1').filter({ hasText: '第二章' }).waitFor()
+  await button('返回')
+  await button('查看源码')
+  await button('返回排版视图')
+  assert.equal(files[first], original)
+  await page.locator('article h1').click()
+  assert.equal(await page.locator('[contenteditable]').count(), 0)
+  await page.waitForTimeout(350)
+  await page.locator('article h1').dblclick()
+  await page.locator('.block[contenteditable]').first().waitFor()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('新增')
+  await button('查看源码')
+  await click('完成')
+  await page.waitForTimeout(200)
+  assert.equal(files[first], original.replace('第一章', '第一章新增'))
+  await button('返回')
+  await button('第二章.md 更多')
+  await click('重命名')
+  await page.fill('#filename', '续篇')
+  await click('下一步')
+  await page.locator('#refs').waitFor()
+  await click('确认')
+  await click('第一章.md')
+  assert.match(files[first], /续篇.md/)
+  assert.ok(files[first].endsWith(example))
+  await button('文档更多')
+  await click('编辑')
+  files[first] = '外部版本'
+  await page.keyboard.insertText('我的版本')
+  await page.locator('#copy').waitFor()
+  await click('另存草稿')
+  await page.waitForTimeout(250)
+  assert.match(files['第一章-草稿.md'], /我的版本/)
+  assert.equal(files[first], '外部版本')
+  locked = [first]
+  await page.reload()
+  await page.locator('.hero').waitFor()
+  await page.screenshot({ path: 'build/home.png' })
+  await page.locator('.hero').click()
+  await page.locator('article p').dblclick()
+  await button('查看源码')
+  await page.locator('article .block').dblclick()
+  assert.equal(await page.locator('[contenteditable]').count(), 0)
+  await button('返回排版视图')
+  await button('项目目录')
+  await page.locator('#tree [aria-current="page"]').waitFor()
+  await button('关闭侧栏')
+})
+
+async function openEditor(t, text, index, raw = false) {
+  const page = await androidPage(t)
+  await page.addInitScript(() => {
+    window.AndroidHost = {
+      request(id) {
+        window.receive(id, { value: {} })
+      },
+    }
+  })
+  await page.goto('https://lookmd.invalid/index.html')
+  await page.evaluate(
+    ({ text, index, raw }) => {
+      const files = { 'a.md': text }
+      state.projects.push(project({ id: 'one', name: 'Test' }, { files, original: { ...files } }))
+      read('one', 'a.md')
+      if (raw) switchMode()
+      edit(index)
+    },
+    { text, index, raw },
+  )
+  return page
+}
+
+const sourceText = (page) => page.evaluate(() => current().files[view.path])
+
+test('Backspace removes the empty editable block left by deleting a paragraph', async (t) => {
+  const page = await openEditor(t, '上段\r\n\r\n删\r\n\r\n下段\r\n', 1)
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  assert.equal(await sourceText(page), '上段\r\n\r\n下段\r\n')
+  assert.equal(await page.locator('article .block').count(), 2)
+  await page.keyboard.insertText('末尾')
+  assert.equal(await sourceText(page), '上段末尾\r\n\r\n下段\r\n')
+})
+
+test('Backspace and Delete join adjacent paragraphs while editing', async (t) => {
+  const page = await openEditor(t, '甲\n\n乙\n\n丙', 1)
+  await page.keyboard.press('Backspace')
+  assert.equal(await sourceText(page), '甲乙\n\n丙')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Delete')
+  assert.equal(await sourceText(page), '甲乙丙')
+  await page.keyboard.insertText('中')
+  assert.equal(await sourceText(page), '甲乙中丙')
+})
+
+test('source Backspace removes one real newline at a time', async (t) => {
+  const page = await openEditor(t, '甲\r\n\r\n乙', 0, true)
+  await page.locator('article .block').last().focus()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Backspace')
+  assert.equal(await sourceText(page), '甲\r\n乙')
+  await page.keyboard.press('Backspace')
+  assert.equal(await sourceText(page), '甲乙')
+})
+
+test('deleting the first empty paragraph keeps the next heading intact', async (t) => {
+  const page = await openEditor(t, '删\n\n# 标题\n\n正文', 0)
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  assert.equal(await sourceText(page), '# 标题\n\n正文')
+  assert.equal(await page.locator('article .block').count(), 2)
+})
+
+test('source Delete removes consecutive blank lines without consuming adjacent text', async (t) => {
+  const page = await openEditor(t, '甲\n\n\n乙', 0, true)
+  await page.keyboard.press('End')
+  for (const expected of ['甲\n\n乙', '甲\n乙', '甲乙']) {
+    await page.keyboard.press('Delete')
+    assert.equal(await sourceText(page), expected)
+  }
+})
+
+test('beforeinput respects IME composition at paragraph boundaries', async (t) => {
+  const page = await openEditor(t, '甲\n\n乙', 1)
+  const backspace = (isComposing) =>
+    page.evaluate(
+      (isComposing) =>
+        document.activeElement.dispatchEvent(
+          new InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'deleteContentBackward',
+            isComposing,
+          }),
+        ),
+      isComposing,
+    )
+  assert.equal(await backspace(true), true)
+  assert.equal(await sourceText(page), '甲\n\n乙')
+  assert.equal(await backspace(false), false)
+  assert.equal(await sourceText(page), '甲乙')
+})
+
+test('quote lines survive editing, Enter, Backspace and finish', async (t) => {
+  const page = await androidPage(t)
+  await page.addInitScript(() => {
+    window.AndroidHost = {
+      request(id) {
+        window.receive(id, { value: {} })
+      },
+    }
+  })
+  await page.goto('https://lookmd.invalid/index.html')
+  await page.evaluate(() => {
+    const files = { 'test.md': '> 你好\n> 我很好', 'blank.md': '' }
+    state.projects.push(project({ id: 'one', name: 'Test' }, { files, original: { ...files } }))
+    read('one', 'test.md')
+  })
+  const lines = page.locator('article blockquote p')
+  assert.deepEqual(await lines.allTextContents(), ['你好', '我很好'])
+  await page.evaluate(() => edit(0))
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('啊')
+  await page.getByText('完成', { exact: true }).click()
+  assert.equal(await page.evaluate(() => current().files[view.path]), '> 你好啊\n> 我很好')
+  await page.evaluate(() => {
+    read('one', 'blank.md')
+    edit(0)
+  })
+  await page.keyboard.insertText('> 你好')
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await lines.allTextContents(), ['你好', ''])
+  await page.keyboard.press('Backspace')
+  assert.deepEqual(await lines.allTextContents(), ['你好'])
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('我很好')
+  await page.getByText('完成', { exact: true }).click()
+  assert.equal(await page.evaluate(() => current().files[view.path]), '> 你好\n> 我很好')
+  assert.deepEqual(await lines.allTextContents(), ['你好', '我很好'])
+})
+
+test('GitHub identity stays on github.com and an empty clone can be retried', async (t) => {
+  const page = await androidPage(t)
+  await page.addInitScript(() => {
+    window.attempts = []
+    window.preflights = 0
+    window.AndroidHost = {
+      request(id, op) {
+        const respond = (value) => window.receive(id, { value })
+        if (op === 'destination')
+          return respond({ id: 'test', name: 'book', internal: true, exists: true, emptyInternal: true })
+        if (op === 'prepareClone') {
+          window.preflights++
+          return respond()
+        }
+        if (op === 'scan')
+          return respond({
+            files: window.attempts.length > 1 ? { 'book.md': 'Title' } : {},
+            locked: [],
+            readonly: false,
+          })
+        throw Error(op)
+      },
+    }
+  })
+  await page.goto('https://lookmd.invalid/index.html')
+  await page.evaluate(() => {
+    state.user = 'reader'
+    window.GitEngine = {
+      repository: (project) => ({
+        clone: async () => {
+          window.attempts.push(project.account)
+          if (window.attempts.length === 1) throw Error('网络连接中断')
+        },
+      }),
+    }
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true }).click()
+  await button('克隆仓库')
+  await page.fill('#url', 'https://github.com.example.org/reader/book.git')
+  assert.equal(await page.locator('#useGithub').isVisible(), false)
+  await button('下一步')
+  await page.getByText('访问账号 · 匿名访问').waitFor()
+  await page.keyboard.press('Escape')
+  await button('克隆仓库')
+  await page.fill('#url', 'https://github.com/reader/book.git')
+  assert.equal(await page.locator('#useGithub').isChecked(), true)
+  await button('下一步')
+  await page.getByText('访问账号 · reader').waitFor()
+  await page.getByRole('button', { name: /应用内部/ }).click()
+  await button('重试克隆')
+  await page.getByText('网络连接中断').waitFor()
+  await button('重试克隆')
+  await page.getByText('book.md', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.attempts), ['reader', 'reader'])
+  assert.equal(await page.evaluate(() => window.preflights), 2)
+})

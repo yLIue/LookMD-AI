@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>LookMD · Android</title>
+  <link rel="icon" href="assets/lookmd.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/marked.min.js"></script>
+  <script defer src="vendor/purify.min.js"></script>
+  <script defer src="vendor/icons.js"></script>
+  <script defer src="vendor/git.js"></script>
+  <script defer src="symbols.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="library/workspaces.js"></script>
+  <script defer src="reader/save.js"></script>
+  <script defer src="reader/reader.js"></script>
+  <script defer src="reader/boundaries.js"></script>
+  <script defer src="reader/quotes.js"></script>
+  <script defer src="reader/inline.js"></script>
+  <script defer src="reader/fences.js"></script>
+  <script defer src="library/projects.js"></script>
+  <script defer src="library/files.js"></script>
+  <script defer src="library/drawer.js"></script>
+  <script defer src="library/file-drag.js"></script>
+  <script defer src="sync/account.js"></script>
+  <script defer src="sync/git.js"></script>
+  <script defer src="startup.js"></script>
+</head>
+<body>
+  <div id="phone">
+    <main id="screen"></main>
+    <div id="drawer" inert><aside role="dialog" aria-label="项目目录" aria-modal="true"></aside></div>
+
+    <dialog id="sheet"></dialog>
+    <div id="toast" role="status"></div>
+  </div>
+</body>
+</html>

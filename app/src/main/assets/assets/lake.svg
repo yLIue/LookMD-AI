@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 370 164" preserveAspectRatio="none">
+<defs>
+ <linearGradient id="sky" x2=".12" y2="1">
+  <stop stop-color="#a99af9"/><stop offset=".34" stop-color="#d5befc"/><stop offset=".55" stop-color="#ffdbcd"/><stop offset="1" stop-color="#9e90fb"/>
+ </linearGradient>
+ <linearGradient id="mist"><stop stop-color="#e9e5ff"/><stop offset=".3" stop-color="#e8e4ff"/><stop offset=".48" stop-color="#e8e4ff" stop-opacity=".94"/><stop offset=".71" stop-color="#e8e4ff" stop-opacity="0"/></linearGradient>
+ <linearGradient id="water" x2=".12" y2="1"><stop stop-color="#ffdfcf"/><stop offset=".35" stop-color="#dabbf8"/><stop offset="1" stop-color="#9d90f7"/></linearGradient>
+ <linearGradient id="hill" x2="0" y2="1"><stop stop-color="#6454c5"/><stop offset="1" stop-color="#9783f5"/></linearGradient>
+ <linearGradient id="near" x2=".9" y2=".4"><stop stop-color="#7867d7"/><stop offset="1" stop-color="#3d3497"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fff5c8"/><stop offset="1" stop-color="#ffddba" stop-opacity="0"/></radialGradient>
+ <path id="tree" d="M0 0l-3 11 1.8-.4-3.6 7.5 2.7-.9-4.1 7.9 3.4-1-5.1 8.1 4.8-1.2-5.9 9 5.6-1.6-6.6 10 9-2v5h2v-5l9 2-6.7-10L9 40l-5.8-9L8 32.3l-5.1-8.2 3.4 1-4.1-8L5 18l-3.8-7.4L3 11z"/>
+ <g id="grove"><use href="#tree" transform="translate(0 15) scale(.7)"/><use href="#tree" x="9"/><use href="#tree" transform="translate(16 21) scale(.58)"/><use href="#tree" transform="translate(23 9) scale(.83)"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h370v164H0z"/>
+<circle cx="278" cy="58" r="65" fill="url(#glow)"/>
+<circle cx="278" cy="58" r="23" fill="#fff7de"/>
+<path fill="#fff3ea" opacity=".68" d="M370 18q-7-4-16 1-12-1-17 5l-15 1-8 3h56zM173 46l35-1q5-4 14-3 4-6 16-4l6 3q6-1 10 3l16 2zM293 51l16-2q4-3 12-2 7-9 21-4l17 5 11 3zM224 25l12-2 12 2zM261 60l38 2h-57z"/>
+<path fill="#b49aea" d="M109 89l67-35 15 11 7-3 14 8 9-3 16 12 18-8 7 2 12-7 10 2 19-13 5 2 9-4 22 18 31-10v43H109z"/>
+<path fill="#fae2f8" d="M286 67l17-12 5 2 9-4 13 12-14-8-1 4-4-2-5 5-3-5zM190 65l8-3 13 8-12-5-3 2z"/>
+<path fill="#9882e6" d="M168 95l38-22 12-2 10-7 18 13 8 1 17 9 27-14 9-2 23-18 8 2 14-13 18 9v54H168z"/>
+<path fill="#d4c8ff" d="M299 75l31-22 8 2 14-13 10 6-10-1-9 12 1-5-7 6-6-3-9 10 1-4z"/>
+<path fill="url(#hill)" d="M181 100l23-17 22-3 26 11 16 2 20-10 9 1 18-10 15-4 23-12 17-3v57H181z"/>
+<path fill="url(#water)" d="M0 98h370v66H0z"/>
+<path fill="#fff3db" opacity=".9" d="M267 98h23l-11 2 17 2-33 1 11-2zM261 106h22l-4 2h-28zM265 112h26l-11 2zM239 118h37l-16 2zM258 124h25l-18 2zM221 137l31-2-15 3zM232 102h20l-13 1z"/>
+<path fill="#8774e7" d="M122 61l45 8 27 13 22 3 30 13 21 3-102 2zM370 77l-35 7-26 11-27 4 88 1z"/>
+<g fill="url(#near)"><path d="M370 56l-30 24-23 7-14 11-13 4-3 2 51 3-26 7-32 3 17 3 73 2z"/></g>
+<g fill="#5747ae"><use href="#grove" transform="translate(310 79) scale(.36)"/><use href="#grove" transform="translate(321 69) scale(.45)"/><use href="#grove" transform="translate(335 57) scale(.57)"/><use href="#grove" transform="translate(351 43) scale(.74)"/></g>
+<path fill="#8976e9" d="M101 85q73-2 116 21l22 4-53 3-15 8 30 6 15 5-110 8z"/>
+<path fill="#6451ca" d="M146 164l54-16 37-2 25-10 28-4 38-9 42-3v44z"/>
+<g fill="#45359e"><use href="#grove" transform="translate(288 106) scale(.6)"/><use href="#grove" transform="translate(307 84) scale(.98)"/><use href="#grove" transform="translate(332 65) scale(1.4)"/><path d="M203 164l55-17 21-3 19-7 19-2 25-16 28-9v54z"/></g>
+<g fill="#31267c"><use href="#tree" transform="translate(315 111) scale(.85)"/><use href="#tree" transform="translate(331 85) scale(1.25)"/><use href="#tree" transform="translate(352 45) scale(1.93)"/><use href="#tree" transform="translate(370 16) scale(2.4)"/><use href="#grove" transform="translate(272 126) scale(.64)"/><path d="M239 164l36-10 40-6 55-24v40z"/></g>
+<path fill="none" stroke="#534394" stroke-width="1.55" stroke-linecap="round" d="M221 32q4-1 7 3 2-5 7-6m4-11q5 0 7 4 2-4 6-5m-6 14q3 0 5 2 1-3 4-4"/>
+<path fill="url(#mist)" d="M0 0h370v164H0z"/>
+</svg>
