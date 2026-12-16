@@ -830,8 +830,7 @@ article p,
 article pre,
 article blockquote,
 article ul,
-article ol,
-article table {
+article ol {
   margin: 0;
 }
 .block {
@@ -856,7 +855,11 @@ article img {
 article table {
   border-collapse: collapse;
   display: block;
-  overflow: auto;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   font-size: 0.9em;
   white-space: nowrap;
 }
