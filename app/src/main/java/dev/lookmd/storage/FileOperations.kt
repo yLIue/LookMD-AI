@@ -29,6 +29,16 @@ class FileOperations(private val projects: Projects) {
         return when (op) {
             "create" -> root.create(path, args.optBoolean("directory"))
             "delete" -> root.delete(path)
+            "restore" -> {
+                val data = Base64.decode(args.getString("data"), Base64.DEFAULT)
+                val original = if (args.isNull("original")) null
+                    else Base64.decode(args.getString("original"), Base64.DEFAULT)
+                if (markdown.matches(path)) {
+                    data.markdown()
+                    checkMarkdownSize(root, path, data.size.toLong())
+                }
+                root.restoreFile(path, original, data)
+            }
             "move" -> {
                 val target = checked(args.getString("to"))
                 require(!target.startsWith("$path/"))
@@ -44,36 +54,52 @@ class FileOperations(private val projects: Projects) {
         }
     }
 
+    private fun walkProject(root: Workspace, inspect: (String, Entry) -> Unit) {
+        fun visit(parent: String) {
+            for (entry in root.list(parent)) {
+                val path = parent.child(entry.name)
+                inspect(path, entry)
+                if (entry.directory && !entry.name.equals(".git", true)) visit(path)
+            }
+        }
+        visit("")
+    }
+
+    private fun checkMarkdownSize(root: Workspace, path: String, size: Long) {
+        var total = size
+        walkProject(root) { file, entry ->
+            if (!entry.directory && file != path && markdown.matches(file)) total += entry.size
+        }
+        requireMarkdownSize(total)
+    }
+
+    private fun requireMarkdownSize(total: Long) {
+        check(total <= 16L * 1024 * 1024) { "当前版本单项目 Markdown 总量上限为 16 MB" }
+    }
+
     private fun scan(root: Workspace): JSONObject {
         val files = JSONObject()
         val locked = JSONArray()
         val result = JSONObject().put("files", files).put("locked", locked)
             .put("readonly", !root.requireEntry("").writable)
         var total = 0L
-        fun visit(parent: String) {
-            for (entry in root.list(parent)) {
-                if (entry.name.equals(".git", true)) {
-                    if (parent.isEmpty()) result.put("git", true)
-                    continue
+        walkProject(root) { path, entry ->
+            if (entry.name.equals(".git", true)) {
+                if (path == entry.name) result.put("git", true)
+                return@walkProject
+            }
+            check(!files.has(path)) { "目录含有重名文件" }
+            if (!entry.writable) locked.put(path)
+            when {
+                entry.directory -> files.put(path, JSONObject.NULL)
+                markdown.matches(path) -> {
+                    total += entry.size
+                    requireMarkdownSize(total)
+                    files.put(path, root.read(path).markdown())
                 }
-                val path = parent.child(entry.name)
-                check(!files.has(path)) { "目录含有重名文件" }
-                if (!entry.writable) locked.put(path)
-                when {
-                    entry.directory -> {
-                        files.put(path, JSONObject.NULL)
-                        visit(path)
-                    }
-                    markdown.matches(path) -> {
-                        total += entry.size
-                        check(total <= 16L * 1024 * 1024) { "当前版本单项目 Markdown 总量上限为 16 MB" }
-                        files.put(path, root.read(path).markdown())
-                    }
-                    else -> files.put(path, false)
-                }
+                else -> files.put(path, false)
             }
         }
-        visit("")
         return result
     }
 

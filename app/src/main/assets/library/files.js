@@ -134,6 +134,7 @@ function fileMenu(p, f) {
       esc(f) +
       '</p>' +
       star +
+      (p.files[f] !== null ? historyOption(p, f) : '') +
       (p.readonly || p.locked.includes(f)
         ? '<p>只读 · 无法修改文件</p>'
         : opt('pencil', '重命名', () => moveItem(p, f, false)) +

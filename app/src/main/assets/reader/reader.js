@@ -201,6 +201,7 @@ function readerMenu() {
         closeSheet()
       }) +
       opt('type', '阅读字号', fontSheet) +
+      historyOption(p, view.path) +
       opt('folder', '打开所在文件夹', () => openFolder(p.id, dir(view.path))),
   )
 }

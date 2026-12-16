@@ -91,6 +91,7 @@ test('Android-sized UI, reader, navigation, autosave, move and external edits', 
   assert.equal(files[first], original.replace('第一章', '第一章新增'))
   await button('返回')
   await button('第二章.md 更多')
+  assert.equal(await page.getByText('文件历史').count(), 0)
   await click('重命名')
   await page.fill('#filename', '续篇')
   await click('下一步')
@@ -121,6 +122,79 @@ test('Android-sized UI, reader, navigation, autosave, move and external edits', 
   await button('项目目录')
   await page.locator('#tree [aria-current="page"]').waitFor()
   await button('关闭侧栏')
+})
+
+test('file history previews safely, protects drafts and refreshes the reader after confirmation', async (t) => {
+  const page = await androidPage(t)
+  await page.addInitScript(() => {
+    const files = { 'a.md': '# 当前版本' }
+    window.AndroidHost = {
+      request(id, op) {
+        window.receive(id, { value: op === 'scan' ? { files, locked: [], git: true } : {} })
+      },
+    }
+    window.addEventListener('DOMContentLoaded', () => {
+      window.GitEngine = {
+        repository: () => ({
+          status: async () => ({ branch: 'main', head: 'abcdef0', matrix: [['a.md', 1, 2, 1]] }),
+          history: async () => [
+            { oid: 'abcdef0', author: 'A', message: '当前提交', timestamp: 100 },
+            { oid: '1234567', author: 'B', message: '旧版 <b>标题</b>', timestamp: 90 },
+          ],
+          previewRestore: async (_, oid) => ({
+            same: oid === 'abcdef0',
+            size: 8,
+            parts: [
+              { removed: true, value: files['a.md'] },
+              { added: true, value: '# 历史版本' },
+            ],
+            restore: async () => {
+              files['a.md'] = '# 历史版本'
+            },
+          }),
+        }),
+      }
+    })
+  })
+  await page.goto('https://lookmd.invalid/index.html')
+  await page.evaluate(() => enterProject({ id: 'one', name: '手册' }))
+  const button = (name) => page.getByRole('button', { name, exact: true }).first().click()
+  const click = (text) => page.locator('#sheet button').filter({ hasText: text }).click()
+  await button('a.md 更多')
+  await click('文件历史')
+  await click('当前提交')
+  await page.getByText('当前文件与此版本内容相同').waitFor()
+  assert.equal(await page.getByText('确认恢复').count(), 0)
+  await click('返回历史')
+  await click('旧版 <b>标题</b>')
+  await page.locator('.diff .minus').filter({ hasText: '当前版本' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-item="a.md"] b').click()
+  await page.getByRole('heading', { name: '当前版本' }).waitFor()
+  await page.evaluate(() => localStorage.setItem('draft/one/a.md', '{}'))
+  await button('文档更多')
+  await click('文件历史')
+  await click('旧版')
+  await page.getByText('请先在项目菜单处理未保存草稿').waitFor()
+  assert.equal(await page.getByText('确认恢复').count(), 0)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => localStorage.removeItem('draft/one/a.md'))
+  await button('文档更多')
+  await click('文件历史')
+  await click('旧版')
+  await click('确认恢复')
+  await page.getByRole('heading', { name: '历史版本' }).waitFor()
+  assert.equal(await page.evaluate(() => current().original['a.md']), '# 历史版本')
+  await button('返回')
+  await page.locator('.git-summary').click()
+  await page.fill('#message', '保留待提交的说明')
+  await page.locator('input[name=commit]').uncheck()
+  await button('历史')
+  await click('旧版')
+  await click('确认恢复')
+  await page.locator('#sheet').waitFor({ state: 'hidden' })
+  assert.equal(await page.inputValue('#message'), '保留待提交的说明')
+  assert.equal(await page.locator('input[name=commit]').isChecked(), false)
 })
 
 async function openEditor(t, text, index, raw = false) {
