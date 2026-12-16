@@ -13,7 +13,7 @@ function filesPage() {
   const crumbs = folders
     .map((name, i) =>
       btn(
-        esc(name || p.name),
+        esc(name || projectName(p)),
         () => {
           view.path = folders.slice(1, i + 1).join('/')
           view.y = 0
@@ -79,7 +79,7 @@ function filesPage() {
       )
     : ''
   return (
-    header(base(path) || p.name, searchBtn(p.id) + (p.readonly ? '' : ib('plus', '新建', newMenu))) +
+    header(base(path) || projectName(p), searchBtn(p.id) + (p.readonly ? '' : ib('plus', '新建', newMenu))) +
     '<div class="scroll"><div class="crumbs">' +
     crumbs +
     '</div>' +
@@ -318,7 +318,7 @@ function proposeMove(p, f, dest, fromDrag = false) {
       await refresh(p)
       persist()
       refreshFileViews(p, dest)
-      if (fromDrag) toast('已移至 ' + (dir(dest) || p.name))
+      if (fromDrag) toast('已移至 ' + (dir(dest) || projectName(p)))
       if (failures.length) throw Error('已移动，但以下引用未更新：' + failures.join('、'))
     })
   }

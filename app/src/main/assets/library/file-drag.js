@@ -55,7 +55,7 @@ function dropAt(d) {
   }
   if (!isDir) return { hint: '请拖到文件夹上' }
   if (target === dir(d.path)) return { hint: '已在此目录中' }
-  return { row, kind: 'into', target, hint: '移入 ' + (base(target) || d.p.name) }
+  return { row, kind: 'into', target, hint: '移入 ' + (base(target) || projectName(d.p)) }
 }
 
 function previewDrop(d) {
@@ -124,7 +124,7 @@ function lift(d) {
   ghost.innerHTML =
     asset +
     '<div class="fill"><b class="clip">' +
-    esc(base(d.path) || d.p.name) +
+    esc(base(d.path) || projectName(d.p)) +
     '</b><small class="clip"></small></div>'
   phone.append(ghost)
   d.note = ghost.querySelector('small')

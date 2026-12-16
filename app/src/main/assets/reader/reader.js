@@ -140,7 +140,7 @@ function reader() {
         : '只读 · 无写入权限'
       : editing
         ? '编辑中'
-        : esc(p.name)) +
+        : esc(projectName(p))) +
     '</small></h1>'
   return `<header class="bar readbar">${ib('arrow-left', '返回', back)}${editing ? '' : drawerButton()}${title}
     ${ib('code-xml', raw ? '返回排版视图' : '查看源码', switchMode, raw ? 'active' : '', 21, 'aria-pressed="' + !!raw + '"')}

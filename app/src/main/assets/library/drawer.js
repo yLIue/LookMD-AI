@@ -35,7 +35,7 @@ function setupTree() {
   panel.innerHTML = `<div class="tree-header"><img src="assets/lookmd.svg" alt=""><h2 class="fill">项目目录</h2>
     <button class="icon" aria-label="全部折叠" title="全部折叠" data-do="collapse">${icon('collapse', 19)}</button>
     <button class="icon" aria-label="关闭侧栏" data-do="close">${icon('close', 19)}</button></div>
-    <label class="tree-filter">${icon('search', 17)}<input type="search" placeholder="筛选文件或文件夹" aria-label="筛选文件或文件夹"></label>
+    <label class="tree-filter">${icon('search', 17)}<input type="search" placeholder="筛选项目、文件或文件夹" aria-label="筛选项目、文件或文件夹"></label>
     <nav id="tree" aria-label="项目层级"></nav>
     <button class="tree-add" data-do="add">${icon('plus', 21)}添加项目</button>`
   $('.tree-filter input').oninput = () => {
@@ -56,7 +56,7 @@ function drawTree() {
         const matches = new Set()
         if (query) {
           for (const f of ['', ...Object.keys(p.files)]) {
-            if (!join(p.name, f).toLowerCase().includes(query)) continue
+            if (!projectMatches(p, query, f)) continue
             let path = f
             while (!matches.has(path)) {
               matches.add(path)
@@ -71,7 +71,7 @@ function drawTree() {
             isFolder = root || p.files[path] === null
           const open = isFolder && (query ? !filterCollapsed.has(p.id + ':' + path) : expanded.has(path))
           const active = highlight?.[0] === p.id && highlight[1] === path
-          const name = root ? p.name : base(path)
+          const name = root ? projectName(p) : base(path)
           const attrs = `data-index="${index}" data-path="${esc(path)}"`
           const marker = isFolder ? icon('chevron-right', 15) : icon(md(path) ? 'file-text' : 'image', 17)
           let html = `<div class="tree-line ${root ? 'root' : ''} ${active ? 'chosen' : ''}" data-index="${index}" data-item="${esc(path)}" style="--depth:${Math.min(level, 8)}">

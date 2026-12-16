@@ -12,6 +12,7 @@ const join = (d, n) => (d ? d + '/' + n : n)
 const inside = (file, d) => !d || file === d || file.startsWith(d + '/')
 const md = (f) => /\.(md|markdown|mdown)$/i.test(f)
 const getProject = (id) => state.projects.find((p) => p.id === id)
+const projectName = (p) => p.alias || p.name
 let seq = 0
 const events = new Map()
 function act(fn) {
@@ -58,9 +59,10 @@ let state = JSON.parse(localStorage.getItem('library') || 'null') || {
 }
 function persist() {
   const metadata = state.projects.map(
-    ({ id, name, location, color, stars, order, expanded, account, last, noPush }) => ({
+    ({ id, name, alias, location, color, stars, order, expanded, account, last, noPush }) => ({
       id,
       name,
+      alias,
       location,
       color,
       stars,
@@ -193,20 +195,15 @@ function dashboard() {
       content = btn(
         `<span class="line">${icon('book-open', 17)}继续阅读</span>
         <strong class="clip">${esc(base(path))}</strong>
-        <span class="path clip">${esc(join(p.name, dir(path)).replaceAll('/', ' / '))}</span>
+        <span class="path clip">${esc([projectName(p), ...path.split('/').slice(0, -1)].join(' / '))}</span>
         <span class="progress"><span><i style="width:${progress}%"></i></span>${progress}%</span>`,
         () => read(id, path),
         'hero',
       )
     }
     const list = [...state.projects]
-    if (state.sort)
-      list.sort((a, b) =>
-        a[state.sort === 1 ? 'name' : 'location'].localeCompare(
-          b[state.sort === 1 ? 'name' : 'location'],
-          'zh-CN',
-        ),
-      )
+    if (state.sort === 1) list.sort((a, b) => projectName(a).localeCompare(projectName(b), 'zh-CN'))
+    if (state.sort === 2) list.sort((a, b) => a.location.localeCompare(b.location, 'zh-CN'))
     content += `<div class="pair section"><h2>我的项目</h2>${btn(
       icon('arrow-down-wide-narrow', 17) + sorts[state.sort],
       () =>
@@ -235,14 +232,10 @@ function dashboard() {
         (p) =>
           `<div class="tile">${btn(
             folder(p.color) +
-              `<span class="fill"><span class="title clip">${esc(p.name)}</span><span class="meta">${icon(p.branch ? 'git-branch' : 'folder', 14)}${esc(p.issue ? '需要重新授权' : p.gitIssue ? 'Git 受限' : p.branch || '普通目录')}<em></em>${p.location}</span></span>`,
-            () => {
-              if (p.issue) return projectMenu(p)
-              touch(p)
-              openFolder(p.id)
-            },
+              `<span class="fill"><span class="title clip">${esc(projectName(p))}</span><span class="meta">${icon(p.branch ? 'git-branch' : 'folder', 14)}${esc(p.issue ? '需要重新授权' : p.gitIssue ? 'Git 受限' : p.branch || '普通目录')}<em></em>${p.location}</span></span>`,
+            () => openProject(p),
             'fill',
-          )}${ib('ellipsis-vertical', esc(p.name) + ' 更多', () => projectMenu(p), '', 20)}</div>`,
+          )}${ib('ellipsis-vertical', esc(projectName(p)) + ' 更多', () => projectMenu(p), '', 20)}</div>`,
       )
       .join('')}</div>`
     if (!list.length)
@@ -265,6 +258,11 @@ function dashboard() {
   <div class="scroll">${content}</div>${!tab && state.projects.length ? fab(addProject, '添加项目') : ''}
   <nav class="nav">${tabs.map((t, i) => btn('<span>' + icon(['folder', 'clock', 'star'][i], 22) + '</span>' + t, () => home(i), i === tab ? 'active' : '')).join('')}</nav>`
 }
+function openProject(p) {
+  if (p.issue) return projectMenu(p)
+  touch(p)
+  openFolder(p.id)
+}
 function touch(p) {
   state.projects = [p, ...state.projects.filter((o) => o !== p)]
   persist()
@@ -277,7 +275,7 @@ function toggleStar(p, f) {
 }
 function docRow(p, f, star = false, snippet = '') {
   const on = p.stars.includes(f)
-  return `<div class="row">${btn(badge('file-text') + '<span class="fill"><b class="clip">' + esc(base(f)) + '</b><small>' + esc(join(p.name, f)) + '</small>' + snippet + '</span>', () => read(p.id, f), 'fill')}${
+  return `<div class="row">${btn(badge('file-text') + '<span class="fill"><b class="clip">' + esc(base(f)) + '</b><small>' + esc(join(projectName(p), f)) + '</small>' + snippet + '</span>', () => read(p.id, f), 'fill')}${
     star
       ? ib(
           'star',
@@ -293,7 +291,9 @@ function docRow(p, f, star = false, snippet = '') {
   }</div>`
 }
 function searchPage() {
-  return `<header class="bar">${ib('arrow-left', '返回', back)}<input id="query" type="search" value="${esc(view.q)}" placeholder="搜索文件名或正文" aria-label="搜索文件名或正文"></header><div class="scroll"><p class="sub">搜索范围 · ${esc(current()?.name || '全部项目')}</p><div id="results"></div></div>`
+  const p = current()
+  const hint = p ? '搜索文件名或正文' : '搜索项目名、别称、文件名或正文'
+  return `<header class="bar">${ib('arrow-left', '返回', back)}<input id="query" type="search" value="${esc(view.q)}" placeholder="${hint}" aria-label="${hint}"></header><div class="scroll"><p class="sub">搜索范围 · ${esc(p ? projectName(p) : '全部项目')}</p><div id="results"></div></div>`
 }
 function bindSearch() {
   const input = $('#query'),
@@ -302,8 +302,12 @@ function bindSearch() {
     release(start)
     view.q = input.value
     const q = view.q.trim().toLowerCase(),
+      projects = [],
       results = []
     for (const p of current() ? [current()] : state.projects) {
+      if (!view.id && q && projectMatches(p, q)) {
+        projects.push(opt('folder', projectName(p), () => openProject(p), projectLocation(p)))
+      }
       for (const [f, s] of Object.entries(p.files)) {
         if (!md(f) || typeof s !== 'string') continue
         const i = s.toLowerCase().indexOf(q)
@@ -326,9 +330,10 @@ function bindSearch() {
         )
       }
     }
-    $('#results').innerHTML = results.length
-      ? '<div class="group">' + results.join('') + '</div>'
-      : empty('search', '没有找到文档', '试试其他关键词')
+    const group = (rows) => (rows.length ? '<div class="group">' + rows.join('') + '</div>' : '')
+    $('#results').innerHTML =
+      group(projects) + group(results) ||
+      empty('search', view.id ? '没有找到文档' : '没有找到项目或文档', '试试其他关键词')
     screenEnd = seq
   }
   input.oninput()

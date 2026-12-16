@@ -51,6 +51,7 @@ function project(root, extra = {}) {
     location: root.internal ? '应用内部' : '手机公共目录',
     id: root.id,
     name: root.name,
+    alias: state.removed.find((p) => p.id === root.id)?.alias,
     files: {},
     locked: [],
     matrix: [],
