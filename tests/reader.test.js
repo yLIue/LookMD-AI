@@ -222,6 +222,29 @@ async function openEditor(t, text, index, raw = false) {
 
 const sourceText = (page) => page.evaluate(() => current().files[view.path])
 
+test('Markdown tables center when they fit and scroll independently on narrow screens', async (t) => {
+  const small = '| 项目 | 数量 |\n| --- | ---: |\n| 图书 | 3 |'
+  const wide =
+    '| 名称 | 说明 | 状态 |\n| --- | --- | --- |\n| 文档 | 这是一段用来验证宽表格横向滚动的说明文字 | 已完成 |'
+  const page = await openEditor(t, small + '\n\n' + wide, 0)
+  await page.getByText('完成', { exact: true }).click()
+  const article = page.locator('article')
+  const tables = article.locator('table')
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 })
+    const row = await tables.first().locator('thead').boundingBox()
+    assert.ok(row.x > 0 && Math.abs(2 * row.x + row.width - width) < 2)
+    assert.ok(await article.evaluate((el) => el.scrollWidth === el.clientWidth))
+    const overflow = await tables.last().evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+      const end = el.scrollLeft
+      el.scrollLeft = 0
+      return end
+    })
+    assert.equal(overflow > 0, width < 768)
+  }
+})
+
 test('Backspace removes the empty editable block left by deleting a paragraph', async (t) => {
   const page = await openEditor(t, '上段\r\n\r\n删\r\n\r\n下段\r\n', 1)
   await page.keyboard.press('End')
