@@ -2,9 +2,11 @@ function historyOption(p, path) {
   return p.branch ? opt('clock', '文件历史', () => fileHistory(p, path), '查看提交并恢复单个文件') : ''
 }
 
-function versionInfo(entry) {
+function versionInfo(entry, path) {
   const date = new Date(entry.timestamp * 1000).toLocaleString('zh-CN')
-  return [entry.oid.slice(0, 7), entry.author, date].join(' · ')
+  const details = [entry.oid.slice(0, 7), entry.author, date]
+  if (entry.filepath && entry.filepath !== path) details.push('原路径 ' + entry.filepath)
+  return details.join(' · ')
 }
 
 function fileHistory(p, path, limit = 20) {
@@ -21,7 +23,7 @@ function fileHistory(p, path, limit = 20) {
             'git-commit-horizontal',
             entry.message || '无提交说明',
             () => previewVersion(p, path, entry, list),
-            versionInfo(entry),
+            versionInfo(entry, path),
           ),
         )
       show(
@@ -44,7 +46,7 @@ function fileHistory(p, path, limit = 20) {
 
 function previewVersion(p, path, entry, list) {
   task('计算差异', async () => {
-    const preview = await repo(p).previewRestore(path, entry.oid)
+    const preview = await repo(p).previewRestore(path, entry.oid, entry.filepath)
     let reason = ''
     if (preview.same) reason = '当前文件与此版本内容相同'
     else if (p.readonly || p.locked.includes(path)) reason = '文件只读，无法恢复'
@@ -68,7 +70,7 @@ function previewVersion(p, path, entry, list) {
         '</p><p><b>' +
         esc(entry.message) +
         '</b></p><p>' +
-        esc(versionInfo(entry)) +
+        esc(versionInfo(entry, path)) +
         '</p>' +
         '<p>当前文件 → 所选版本（' +
         preview.size +

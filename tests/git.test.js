@@ -140,6 +140,86 @@ test('clone, independent worktree changes, selected commit, explicit push and co
   execFileSync('git', ['-C', phone, 'fsck', '--full'])
 })
 
+test('history follows edited renames and moves, restoring only to the current path', async (t) => {
+  fs.mkdirSync('build', { recursive: true })
+  const dir = fs.mkdtempSync(path.resolve('build', 'renames-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { git } = testServer(dir)
+  const old = 'Day 04 12.15 介词.md'
+  const renamed = 'Day 04 12.16 介词.md'
+  const file = '英语/' + renamed
+  const write = (name, text) => fs.writeFileSync(path.join(dir, name), text)
+  const save = (msg) => {
+    git('add', '-A')
+    git('commit', '-qm', msg)
+  }
+  const first = '# Day 04\n' + '练习句子\n'.repeat(10)
+  write(old, first)
+  write('无关.md', '单独删除的文件\n')
+  save('first')
+  git('mv', old, renamed)
+  git('rm', '-q', '无关.md')
+  write(renamed, first + '补充例句\n')
+  save('rename with edits')
+  fs.mkdirSync(path.join(dir, '英语'))
+  git('mv', renamed, file)
+  save('move')
+  write(old, '旧路径已被其他笔记占用')
+  save('reuse old path')
+  const p = { id: 'test', locked: [] }
+  const repo = repository(p, adapter(dir))
+  Object.assign(p, await repo.status())
+  const expected = git('log', '--follow', '--format=%H', '--', file).split(/\r?\n/)
+  const entries = await repo.history(file)
+  assert.deepEqual(
+    Array.from(entries, (e) => e.oid),
+    expected,
+  )
+  assert.deepEqual(
+    Array.from(entries, (e) => e.filepath),
+    [file, renamed, old],
+  )
+  assert.deepEqual(
+    Array.from(await repo.history(file, 2), (e) => e.oid),
+    expected.slice(0, 2),
+  )
+  const original = entries[2]
+  const preview = await repo.previewRestore(file, original.oid, original.filepath)
+  assert.equal(preview.same, false)
+  await preview.restore()
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), first)
+  assert.equal(fs.readFileSync(path.join(dir, old), 'utf8'), '旧路径已被其他笔记占用')
+  assert.ok(!fs.existsSync(path.join(dir, renamed)))
+  assert.equal(git('show', ':' + file), first + '补充例句')
+  assert.equal(git('rev-parse', 'HEAD'), p.head)
+})
+
+test('history does not follow copies, ambiguous deletions or unrelated replacements', async (t) => {
+  fs.mkdirSync('build', { recursive: true })
+  const dir = fs.mkdtempSync(path.resolve('build', 'copies-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { git } = testServer(dir)
+  const write = (name, text) => fs.writeFileSync(path.join(dir, name), text)
+  write('kept.md', 'copy source')
+  for (const name of ['one.md', 'two.md', 'three.md']) write(name, 'common content\n')
+  git('add', '.')
+  git('commit', '-qm', 'initial')
+  git('rm', '-q', 'one.md', 'two.md', 'three.md')
+  write('copy.md', 'copy source')
+  write('ambiguous.md', 'common content\nmore\n')
+  write('other.md', 'unrelated')
+  git('add', '.')
+  git('commit', '-qm', 'add and remove')
+  const head = git('rev-parse', 'HEAD')
+  const repo = repository({ id: 'test', matrix: [], head }, adapter(dir))
+  for (const file of ['copy.md', 'ambiguous.md', 'other.md']) {
+    assert.deepEqual(
+      Array.from(await repo.history(file), (e) => e.oid),
+      [head],
+    )
+  }
+})
+
 test('file history restores one worktree file, preserving HEAD, index, bytes and other edits', async (t) => {
   fs.mkdirSync('build', { recursive: true })
   const dir = fs.mkdtempSync(path.resolve('build', 'history-'))

@@ -2,6 +2,7 @@ import * as git from 'isomorphic-git'
 import { Buffer } from 'buffer'
 import { diffLines } from 'diff'
 import { workspace, transport } from './transport.js'
+import { fileHistory } from './history.js'
 
 export function repository(p, call) {
   const fs = workspace(p.id, call)
@@ -105,24 +106,11 @@ export function repository(p, call) {
   }
   async function history(filepath, limit = 20) {
     if (!p.head || p.matrix.some(([f, h]) => f === filepath && !h)) return []
-    let log
-    try {
-      log = await git.log({ ...local, ref: p.head, filepath, depth: limit })
-    } catch (e) {
-      // Ignored files are absent from the status matrix as well as HEAD.
-      if (e.code === 'NotFoundError' && e.data.what.endsWith(':' + filepath + '"')) return []
-      throw e
-    }
-    return log.slice(0, limit).map(({ oid, commit }) => ({
-      oid,
-      message: commit.message.split('\n')[0],
-      author: commit.author.name,
-      timestamp: commit.committer.timestamp,
-    }))
+    return fileHistory(local, p.head, filepath, limit)
   }
-  async function previewRestore(filepath, oid) {
+  async function previewRestore(filepath, oid, historicalPath = filepath) {
     const { head, branch } = p
-    const target = Buffer.from((await git.readBlob({ ...local, oid, filepath })).blob)
+    const target = Buffer.from((await git.readBlob({ ...local, oid, filepath: historicalPath })).blob)
     let original = null
     try {
       original = await fs.promises.readFile(filepath)
