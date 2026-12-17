@@ -26,7 +26,9 @@ npm test
 
 公开仓库可直接输入完整 HTTPS 克隆地址。私有仓库输入服务账号及访问令牌。凭据由 Android Keystore 管理的 AES-GCM 密钥加密，按主机、端口及账号保存。仓库地址不能包含用户名或口令。服务需支持 Git Smart HTTP，使用最终地址，客户端不会跟随重定向。
 
-GitHub 登录采用设备授权流程。工程的 `gradle.properties` 已配置 LookMD 的公开 Client ID。若要使用自己的 GitHub OAuth App，请开启 Device Flow，在用户目录下的 `.gradle/gradle.properties` 中覆盖该配置后重新构建。
+GitHub 登录采用设备授权流程。首次从旧版升级时，在设置里退出 GitHub 并重新登录一次，获取续期令牌。之后查看仓库、拉取或推送时，LookMD 会在访问令牌剩余不足 5 分钟或已过期时自动续期。两个令牌一起加密保存在本机。退出登录或清除账号令牌会一并移除它们。授权被撤销或续期令牌失效时需要重新登录。手动填写的访问令牌仍需自行更新。
+
+工程的 `gradle.properties` 已配置 LookMD 的公开 Client ID。若要使用自己的 GitHub OAuth App，请开启 Device Flow，在用户目录下的 `.gradle/gradle.properties` 中覆盖该配置后重新构建。
 
 ```properties
 lookmd.githubClientId=替换为自己的ClientID
