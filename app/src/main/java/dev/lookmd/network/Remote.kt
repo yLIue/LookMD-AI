@@ -8,9 +8,30 @@ import java.net.URI
 import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 
-class Remote(private val credentials: Credentials) {
+class Remote(credentials: Credentials) {
     private val client = BuildConfig.GITHUB_CLIENT_ID
     private var deviceCode = ""
+    private val session = GitHubSession(credentials::get, credentials::put, ::refresh)
+
+    private fun tokenFrom(data: JSONObject): Token {
+        val access = data.optString("access_token")
+        check(access.isNotBlank()) { "GitHub 授权失败，请重新登录" }
+        val refresh = data.optString("refresh_token").takeIf { it.isNotBlank() }
+        val lifetime = data.optLong("expires_in")
+        if (refresh == null && lifetime == 0L) return Token(access)
+        check(refresh != null && lifetime > 0) { "GitHub 授权信息不完整，请重新登录" }
+        return Token(access, refresh, System.currentTimeMillis() / 1000 + lifetime)
+    }
+
+    private fun refresh(secret: String): Token {
+        val body = "client_id=$client&grant_type=refresh_token&refresh_token=" + URLEncoder.encode(secret, "UTF-8")
+        val data = JSONObject(github("/login/oauth/access_token", body))
+        return when (data.optString("error")) {
+            "" -> tokenFrom(data)
+            "bad_refresh_token", "invalid_grant" -> error("GitHub 授权已失效，请在设置里重新登录")
+            else -> error("GitHub 续期失败，请稍后重试")
+        }
+    }
 
     private fun https(url: String): HttpsURLConnection {
         val uri = URI(url)
@@ -33,7 +54,9 @@ class Remote(private val credentials: Credentials) {
                 connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 connection.outputStream.use { it.write(form.toByteArray()) }
             }
-            check(connection.responseCode in 200..299) { "GitHub 请求失败（${connection.responseCode}），请检查网络或重新登录" }
+            val status = connection.responseCode
+            if (status == 401) throw Unauthorized("GitHub 认证失败（401），请重新登录")
+            check(status in 200..299) { "GitHub 请求失败（$status），请检查网络或重新登录" }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
@@ -57,17 +80,21 @@ class Remote(private val credentials: Credentials) {
         }
         require(service == "git-upload-pack" || service == "git-receive-pack")
         val method = args.getString("method")
-        return GitRequest(requireNotNull(uri.host), service, method).execute {
-            transfer(url, service, method, args)
+        val request = GitRequest(requireNotNull(uri.host), service, method)
+        val account = args.optString("account")
+        fun send(secret: String?) = request.execute {
+            transfer(url, service, method, args, secret)
         }
+        if (account.isEmpty()) return send(null)
+        // Never replay a receive-pack POST, even after an authentication failure.
+        return session.request(scope(url, account), method == "GET" || service == "git-upload-pack", ::send)
     }
 
-    private fun transfer(url: String, service: String, method: String, args: JSONObject): JSONObject {
+    private fun transfer(url: String, service: String, method: String, args: JSONObject, secret: String?): JSONObject {
         val account = args.optString("account")
         val connection = https(url)
         try {
-            if (account.isNotEmpty()) {
-                val secret = credentials.get(scope(url, account)) ?: error("请重新授权或设置令牌")
+            if (secret != null) {
                 val auth = Base64.encodeToString("$account:$secret".toByteArray(), Base64.NO_WRAP)
                 connection.setRequestProperty("Authorization", "Basic $auth")
             }
@@ -81,7 +108,7 @@ class Remote(private val credentials: Credentials) {
             }
             val status = connection.responseCode
             when (status) {
-                401 -> error("Git 认证失败（401），请重新登录或检查访问令牌")
+                401 -> throw Unauthorized("Git 认证失败（401），请重新登录或检查访问令牌")
                 403 -> error("Git 服务拒绝访问（403），请检查仓库权限、组织授权或请求限制")
                 404 -> error("仓库不存在或当前账号无权访问（404）")
             }
@@ -99,10 +126,10 @@ class Remote(private val credentials: Credentials) {
         val account = args.optString("account")
         return when (op) {
             "http" -> git(args)
-            "credential" -> credentials.put(scope(args.getString("url"), account), args.getString("token"))
+            "credential" -> session.store(scope(args.getString("url"), account), Token(args.getString("token")))
             "login" -> {
                 check(client.isNotEmpty()) { "尚未配置 GitHub OAuth Client ID，可通过 HTTPS 地址和访问令牌克隆。" }
-                val code = JSONObject(github("/login/device/code", "client_id=$client&scope=repo"))
+                val code = JSONObject(github("/login/device/code", "client_id=$client&scope=repo%20offline_access"))
                 deviceCode = code.getString("device_code")
                 JSONObject().put("code", code.getString("user_code")).put("interval", code.optInt("interval", 5))
             }
@@ -113,9 +140,9 @@ class Remote(private val credentials: Credentials) {
                 when (data.optString("error")) {
                     "authorization_pending", "slow_down" -> data.getString("error")
                     "" -> {
-                        val token = data.getString("access_token")
-                        val login = JSONObject(github("/user", token = token)).getString("login")
-                        credentials.put(scope("https://github.com", login), token)
+                        val token = tokenFrom(data)
+                        val login = JSONObject(github("/user", token = token.access)).getString("login")
+                        session.store(scope("https://github.com", login), token)
                         deviceCode = ""
                         login
                     }
@@ -123,9 +150,10 @@ class Remote(private val credentials: Credentials) {
                 }
             }
             "repos" -> {
-                val token = credentials.get(scope("https://github.com", account)) ?: error("请重新登录")
                 val page = args.optInt("page", 1)
-                val data = JSONArray(github("/user/repos?sort=updated&per_page=50&page=$page", token = token))
+                val data = session.request(scope("https://github.com", account), retryOn401 = true) { token ->
+                    JSONArray(github("/user/repos?sort=updated&per_page=50&page=$page", token = token))
+                }
                 JSONArray().apply {
                     for (i in 0 until data.length()) {
                         val repo = data.getJSONObject(i)

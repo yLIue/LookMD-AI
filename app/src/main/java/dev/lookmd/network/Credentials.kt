@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -22,23 +23,34 @@ class Credentials(context: Context) {
         }
     }
 
-    fun put(scope: String, secret: String) {
-        if (secret.isEmpty()) {
-            prefs.edit().remove(scope).apply()
+    internal fun put(scope: String, token: Token) {
+        if (token.access.isEmpty()) {
+            check(prefs.edit().remove(scope).commit()) { "清除凭据失败" }
             return
         }
+        // Plain access tokens keep the original format. Write each rotating pair atomically.
+        val prefix = if (token.refresh == null) "" else "v2:"
+        val secret = if (token.refresh == null) token.access else JSONObject()
+            .put("access", token.access).put("refresh", token.refresh).put("expiresAt", token.expiresAt).toString()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        cipher.updateAAD(scope.toByteArray())
+        cipher.updateAAD((prefix + scope).toByteArray())
         val data = cipher.iv + cipher.doFinal(secret.toByteArray())
-        check(prefs.edit().putString(scope, Base64.encodeToString(data, Base64.NO_WRAP)).commit())
+        check(prefs.edit().putString(scope, prefix + Base64.encodeToString(data, Base64.NO_WRAP)).commit()) {
+            "保存凭据失败，请检查存储空间"
+        }
     }
 
-    fun get(scope: String): String? {
-        val data = Base64.decode(prefs.getString(scope, null) ?: return null, Base64.DEFAULT)
+    internal fun get(scope: String): Token? {
+        val stored = prefs.getString(scope, null) ?: return null
+        val prefix = if (stored.startsWith("v2:")) "v2:" else ""
+        val data = Base64.decode(stored.removePrefix(prefix), Base64.DEFAULT)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
-        cipher.updateAAD(scope.toByteArray())
-        return cipher.doFinal(data, 12, data.size - 12).decodeToString()
+        cipher.updateAAD((prefix + scope).toByteArray())
+        val secret = cipher.doFinal(data, 12, data.size - 12).decodeToString()
+        if (prefix.isEmpty()) return Token(secret)
+        val pair = JSONObject(secret)
+        return Token(pair.getString("access"), pair.getString("refresh"), pair.getLong("expiresAt"))
     }
 }
