@@ -196,9 +196,9 @@ test('file history previews safely, protects drafts and refreshes the reader aft
           status: async () => ({ branch: 'main', head: 'abcdef0', matrix: [['a.md', 1, 2, 1]] }),
           history: async () => [
             { oid: 'abcdef0', author: 'A', message: '当前提交', timestamp: 100 },
-            { oid: '1234567', author: 'B', message: '旧版 <b>标题</b>', timestamp: 90 },
+            { oid: '1234567', author: 'B', message: '旧版 <b>标题</b>', timestamp: 90, filepath: '原名.md' },
           ],
-          previewRestore: async (_, oid) => ({
+          previewRestore: async (path, oid, source) => ({
             same: oid === 'abcdef0',
             size: 8,
             parts: [
@@ -206,7 +206,8 @@ test('file history previews safely, protects drafts and refreshes the reader aft
               { added: true, value: '# 历史版本' },
             ],
             restore: async () => {
-              files['a.md'] = '# 历史版本'
+              if (source !== '原名.md') throw Error('未使用历史路径')
+              files[path] = '# 历史版本'
             },
           }),
         }),
@@ -223,7 +224,9 @@ test('file history previews safely, protects drafts and refreshes the reader aft
   await page.getByText('当前文件与此版本内容相同').waitFor()
   assert.equal(await page.getByText('确认恢复').count(), 0)
   await click('返回历史')
+  await page.locator('#sheet small').filter({ hasText: '原路径 原名.md' }).waitFor()
   await click('旧版 <b>标题</b>')
+  await page.locator('#sheet p').filter({ hasText: '原路径 原名.md' }).waitFor()
   await page.locator('.diff .minus').filter({ hasText: '当前版本' }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('[data-item="a.md"] b').click()
